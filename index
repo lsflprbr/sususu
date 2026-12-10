@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dança das Cores</title>
+<meta name="claude:search" content="Jogo infantil de movimento no navegador, parecido com Just Dance. A criança precisa ir para a zona da cor certa (vermelho, azul ou verde) enquanto pedras caem nas outras cores. Pode ser controlado pela câmera do celular ou, no modo de teste, tocando e arrastando na tela. Cores vivas, fundo roxo, pontuação com estrelas.">
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:#2b1a63;color:#fff;font-family:"Trebuchet MS","Segoe UI",system-ui,sans-serif;overflow:hidden}
+#c{display:block;width:100vw;height:100vh}
+#qr img,#qr canvas{width:150px;height:150px;display:block}
+#ui{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;background:#2b1a63}
+#ui.tv{display:grid;grid-template-rows:1fr auto 1fr;justify-items:center;gap:14px}
+#ui.tv .top{align-self:end;display:flex;flex-direction:column;align-items:center}
+#ui.tv .bot{align-self:start;display:flex;flex-direction:column;align-items:center;gap:10px}
+#ui.off{display:none}
+h1{font-size:clamp(30px,5vw,60px)}
+#qr{background:#fff;padding:10px;border-radius:12px;line-height:0}
+#code{font-size:clamp(44px,8vw,90px);letter-spacing:.18em;font-weight:700;color:#facc15}
+#st{font-size:clamp(16px,2vw,24px);max-width:34ch}
+small{opacity:.7;font-size:clamp(13px,1.4vw,18px)}
+video{width:80vw;max-width:340px;border-radius:20px;transform:scaleX(-1);background:#000}
+button{font:inherit;font-size:22px;padding:14px 30px;border:0;border-radius:999px;background:#facc15;color:#2b1a63;font-weight:700}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+const ui = document.getElementById('ui'), cv = document.getElementById('c'), g = cv.getContext('2d');
+const P = 'danca-cores-';
+const room = new URLSearchParams(location.search).get('c');
+room ? phone() : tv();
+
+/* ---------- TV: mostra o jogo ---------- */
+const COL = ['#ef4444', '#3b82f6', '#22c55e'], NAM = ['VERMELHO', 'AZUL', 'VERDE'];
+let W, H, tx = .5, x = .5, run = false, score = 0, round = null, msg = '', msgT = 0, last = 0;
+function size() { W = cv.width = innerWidth; H = cv.height = innerHeight; }
+onresize = size; size();
+
+function tv() {
+  const code = String(1000 + Math.floor(Math.random() * 9000));
+  const url = location.origin + location.pathname + '?c=' + code;
+  ui.classList.add('tv');
+  ui.innerHTML = `<div class="top"><h1>🕺 Dança das Cores</h1></div><div id="qr"></div><div class="bot">
+    <div id="st">Leia o QR code com o celular ou digite o código</div>
+    <div id="code">${code}</div><small>${url}</small>
+    <button id="cam">Jogar com a câmera deste aparelho</button><button id="demo">Testar sem câmera</button><small>No teste, toque e arraste na tela (ou use as setas ← →)</small></div>`;
+  document.getElementById('demo').onclick = () => { ui.classList.add('off'); start(); };
+  document.getElementById('cam').onclick = camMode;
+  onpointerdown = onpointermove = e => { tx = Math.min(1, Math.max(0, e.clientX / W)); };
+  new QRCode(document.getElementById('qr'), { text: url, width: 150, height: 150 });
+  const peer = new Peer(P + code);
+  peer.on('error', e => { if (e.type === 'unavailable-id') location.reload(); });
+  peer.on('connection', c => {
+    c.on('open', () => { ui.classList.add('off'); start(); });
+    c.on('data', d => { if (d && typeof d.x === 'number') tx = d.x; });
+    c.on('close', () => { run = false; ui.classList.remove('off'); document.getElementById('st').textContent = 'Celular desconectado. Leia o QR code de novo.'; });
+  });
+  onkeydown = e => {
+    if (e.key === 'ArrowLeft') tx = Math.max(0, tx - .08);
+    if (e.key === 'ArrowRight') tx = Math.min(1, tx + .08);
+    if (e.key === ' ') { ui.classList.add('off'); start(); }
+  };
+}
+
+function start() { if (run) return; run = true; score = 0; newRound(); last = performance.now(); requestAnimationFrame(loop); }
+function newRound() { round = { t: Math.floor(Math.random() * 3), dur: Math.max(3, 5 - score * .1), time: 0, done: false }; }
+
+function loop(now) {
+  if (!run) return;
+  const dt = Math.min(.1, (now - last) / 1000); last = now;
+  x += (tx - x) * Math.min(1, dt * 10);
+  round.time += dt; msgT -= dt;
+  if (!round.done && round.time >= round.dur * .8) {
+    round.done = true;
+    if (Math.min(2, Math.floor(x * 3)) === round.t) { score++; msg = '⭐ Muito bem!'; } else msg = 'Ops! Vamos de novo!';
+    msgT = 1.2;
+  }
+  if (round.time >= round.dur) newRound();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+function draw() {
+  const zw = W / 3;
+  for (let i = 0; i < 3; i++) { g.globalAlpha = i === round.t ? 1 : .5; g.fillStyle = COL[i]; g.fillRect(i * zw, 0, zw, H); }
+  g.globalAlpha = 1; g.textAlign = 'center';
+  // obstáculos caem nas cores erradas
+  const p = Math.min(1, round.time / (round.dur * .8));
+  g.font = H * .13 + 'px serif';
+  for (let i = 0; i < 3; i++) if (i !== round.t) g.fillText('🪨', i * zw + zw / 2, H * .25 + p * H * .55);
+  // faixa de instrução
+  g.fillStyle = 'rgba(0,0,0,.4)'; g.fillRect(0, 0, W, H * .15);
+  g.fillStyle = '#fff'; g.font = 'bold ' + H * .08 + 'px "Trebuchet MS",sans-serif';
+  g.fillText('Vá para o ' + NAM[round.t] + '!', W / 2, H * .105);
+  g.textAlign = 'right'; g.font = 'bold ' + H * .05 + 'px sans-serif'; g.fillText('⭐ ' + score, W - 20, H * .1);
+  g.textAlign = 'center';
+  g.font = H * .17 + 'px serif'; g.fillText('🧒', x * W, H * .93);
+  if (msgT > 0) { g.font = 'bold ' + H * .1 + 'px "Trebuchet MS",sans-serif'; g.fillStyle = '#fff'; g.strokeStyle = '#2b1a63'; g.lineWidth = 10; g.strokeText(msg, W / 2, H * .5); g.fillText(msg, W / 2, H * .5); }
+}
+
+/* ---------- Câmera deste aparelho: o corpo é o jogador (sem internet extra) ---------- */
+async function camMode() {
+  const st = document.getElementById('st'), v = document.createElement('video');
+  v.playsInline = v.muted = true;
+  try {
+    v.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 320, height: 240 } });
+    await v.play();
+  } catch (e) { st.textContent = 'Não consegui abrir a câmera (' + e.name + '). Neste link ela pode estar bloqueada; no site hospedado por você funciona.'; return; }
+  for (let n = 5; n > 0; n--) { st.textContent = 'Saia da frente da câmera! Foto do fundo em ' + n + '…'; await new Promise(r => setTimeout(r, 1000)); }
+  const w = 64, h = 48, cc = document.createElement('canvas'); cc.width = w; cc.height = h;
+  const cx = cc.getContext('2d', { willReadFrequently: true });
+  const grab = () => { cx.drawImage(v, 0, 0, w, h); return cx.getImageData(0, 0, w, h).data; };
+  const bg = grab().slice();
+  onpointerdown = onpointermove = onkeydown = null;
+  ui.classList.add('off'); start();
+  setInterval(() => {
+    const d = grab(); let n = 0, s = 0;
+    for (let i = 0; i < d.length; i += 4)
+      if (Math.abs(d[i] - bg[i]) + Math.abs(d[i + 1] - bg[i + 1]) + Math.abs(d[i + 2] - bg[i + 2]) > 90) { n++; s += (i / 4) % w; }
+    if (n > w * h * .04) tx = 1 - s / n / w; // 1 - x: efeito espelho
+  }, 50);
+}
+
+/* ---------- Celular: câmera + detecção do corpo ---------- */
+function phone() {
+  ui.innerHTML = `<h1>📱 Câmera</h1><video id="v" playsinline muted></video>
+    <div id="st">Conectando à TV…</div><button id="b">Ativar câmera</button>`;
+  const st = document.getElementById('st'), v = document.getElementById('v'), b = document.getElementById('b');
+  const M = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+  const MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+  let conn;
+  const peer = new Peer();
+  peer.on('error', e => st.textContent = 'Erro de conexão: ' + e.type + '. Confira o código da TV.');
+  peer.on('open', () => {
+    conn = peer.connect(P + room);
+    conn.on('open', () => st.textContent = 'Conectado à TV! Toque em "Ativar câmera".');
+    conn.on('close', () => st.textContent = 'Desconectado da TV.');
+  });
+  b.onclick = async () => {
+    b.remove(); st.textContent = 'Carregando a detecção…';
+    try {
+      navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {});
+      v.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 } });
+      await v.play();
+      const { PoseLandmarker, FilesetResolver } = await import(M + '/vision_bundle.mjs');
+      const fs = await FilesetResolver.forVisionTasks(M + '/wasm');
+      const mk = d => PoseLandmarker.createFromOptions(fs, { baseOptions: { modelAssetPath: MODEL, delegate: d }, runningMode: 'VIDEO', numPoses: 1 });
+      let pl; try { pl = await mk('GPU'); } catch (e) { pl = await mk('CPU'); }
+      st.textContent = 'Pronto! Apoie o celular e fique de frente, com o corpo todo visível.';
+      const tick = () => {
+        if (conn && conn.open && v.readyState >= 2) {
+          const l = pl.detectForVideo(v, performance.now()).landmarks[0];
+          if (l) conn.send({ x: 1 - (l[11].x + l[12].x + l[23].x + l[24].x) / 4 }); // 1 - x: efeito espelho
+        }
+        requestAnimationFrame(tick);
+      };
+      tick();
+    } catch (e) { st.textContent = 'Não consegui abrir a câmera: ' + e.message; }
+  };
+}
+</script>
+</body>
+</html>
